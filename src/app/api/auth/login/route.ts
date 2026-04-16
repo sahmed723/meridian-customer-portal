@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { queryAll } from '@/lib/db';
+import { db } from '@/lib/db';
 import bcrypt from 'bcryptjs';
 
 interface UserRow { id: string; email: string; password_hash: string; }
@@ -12,10 +12,12 @@ export async function POST(req: NextRequest) {
   }
 
   const safe = String(email).replace(/'/g, '');
-  const rows = await queryAll<UserRow>(
-    `SELECT id, email, password_hash FROM users WHERE email = '${safe}' LIMIT 1`
-  );
-  const user = rows[0];
+  const sql = "SELECT id, email, password_hash FROM users WHERE email = '" + safe + "' LIMIT 1";
+
+  const user = await new Promise<UserRow | undefined>((resolve, reject) => {
+    db.get(sql, (err, row) => (err ? reject(err) : resolve(row as UserRow | undefined)));
+  });
+
   if (!user) return NextResponse.json({ message: 'Invalid credentials' }, { status: 401 });
 
   const ok = await bcrypt.compare(password, user.password_hash);
