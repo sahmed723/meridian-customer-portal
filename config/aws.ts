@@ -4,6 +4,6 @@
 export const awsConfig = {
   region: 'us-east-1',
   bucket: 'meridian-portal-archive',
-  accessKeyId: 'AKIAIOSFODNN7EXAMPLE',
-  secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'
+  accessKeyId: 'AKIAZQ4FZRD7K5MWPX3T',
+  secretAccessKey: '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'
 };
