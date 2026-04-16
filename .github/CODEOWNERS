@@ -1,0 +1,4 @@
+*                       @meridian-industries-demo/platform-engineering
+/src/app/api/auth/      @meridian-industries-demo/appsec
+/config/                @meridian-industries-demo/appsec
+/.github/               @meridian-industries-demo/platform-engineering

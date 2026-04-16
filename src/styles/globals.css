@@ -1,0 +1,15 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-ink: #0A1628;
+  --color-signal: #0969DA;
+}
+
+html, body { height: 100%; }
+body {
+  background-color: #F4F6F8;
+  color: var(--color-ink);
+  font-feature-settings: 'cv11', 'ss01';
+}
