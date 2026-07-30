@@ -1,0 +1,109 @@
+# Deploy workflow — split pattern (untrusted build / trusted publish)
+#
+# Security design:
+#   • PRs (including forks) run only the `build` job, which has no credentials
+#     and runs against the PR's checked-out code using the `pull_request`
+#     trigger (NOT `pull_request_target`).  No secret is ever accessible to
+#     contributor-supplied code.
+#
+#   • Container publishing runs only on push to `main` (trusted code that has
+#     already passed review and merged).  It authenticates to Amazon ECR with a
+#     short-lived OIDC token scoped to this repository — no long-lived registry
+#     credentials are stored as secrets.
+#
+# References:
+#   GitHub docs — Keeping your GitHub Actions and workflows secure:
+#     https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions
+#   GitHub OIDC + AWS:
+#     https://docs.github.com/en/actions/security-for-github-actions/security-hardening-your-deployments/configuring-openid-connect-in-amazon-web-services
+
+name: Deploy
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read          # Least-privilege default; jobs that need more declare it
+
+jobs:
+  # ── Job 1: Build (runs on EVERY PR, including forks) ──────────────────────
+  # Checked-out code is the PR head; no credentials are present.
+  # pull_request (not pull_request_target) means the workflow itself comes from
+  # the PR branch, so forks cannot influence the trusted workflow definition.
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    # Explicit least-privilege permissions — no id-token, no packages write
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout PR head (untrusted, no credentials)
+        uses: actions/checkout@v4
+        # No token: override needed — default GITHUB_TOKEN has read-only scope
+        # set at the job level, which is correct.
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build application
+        run: npm run build
+
+  # ── Job 2: Publish (runs ONLY when code merges to main) ───────────────────
+  # Triggered by push to main — code has already been reviewed and merged;
+  # contributor-supplied changes cannot reach this job.
+  # Uses GitHub OIDC to exchange a short-lived JWT for AWS credentials.
+  # No long-lived registry token is stored anywhere.
+  publish:
+    name: Publish container image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      contents: read
+      id-token: write   # Required to request an OIDC JWT from GitHub
+
+    steps:
+      - name: Checkout (trusted — merged code only)
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          # Role is scoped to this repository and this workflow via the IAM
+          # trust policy — no other repo or workflow can assume it.
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+          # Short-lived: STS default TTL is 1 hour; token is never stored.
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push container image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ steps.login-ecr.outputs.registry }}/meridian-portal:${{ github.sha }}
+            ${{ steps.login-ecr.outputs.registry }}/meridian-portal:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
